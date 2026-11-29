@@ -1,6 +1,6 @@
 # init.vim
 
-Neovim IDE for Odin, Python, JavaScript/TypeScript, Elixir, and Markdown:
+Neovim IDE for Odin, Python, Elixir, Markdown, and configuration files:
 LSP completion and navigation, diagnostics, format on save, Tree-sitter, FZF,
 Git tools, and the Modus theme. The entire configuration lives in a portable
 `init.vim`.
@@ -9,7 +9,8 @@ Git tools, and the Modus theme. The entire configuration lives in a portable
 
 Requires **Neovim 0.12+**, Git, curl, a C compiler, `tree-sitter-cli` 0.26.1+,
 Node.js, and Python 3. Install the runtimes for the languages you use; Odin also
-needs [OLS](https://github.com/DanielGavin/ols). For Bun, see below.
+needs [OLS](https://github.com/DanielGavin/ols). Node.js runs Pyright and the
+JSON/Markdown tools.
 
 ```sh
 git clone https://github.com/ai-mindset/init.vim
@@ -93,21 +94,21 @@ Configure collections, `checker_args`, and LSP profiles in
 [`ols.json`](https://github.com/DanielGavin/ols#configuration), or editor defaults
 via `g:odin_ols_options`. Compiler tasks take flags explicitly.
 
-## Bun, JavaScript/TypeScript, and data files
+## Markdown and configuration files
 
-Install [Bun](https://bun.sh/docs/installation) with `bun fmt` and native
-Markdown/JSON linting; tested with `1.4.4-canary.1+447ff870b`.
-`~/.bun/bin` is added to Neovim's PATH.
+Mason installs the tools automatically; Node.js must be available.
 
-- **Formatting:** JS/TS, JSON/JSONC/JSON5, Markdown/MDX, CSS/SCSS/Less, HTML,
-  Vue, Svelte, YAML, TOML, and GraphQL, including selections. Uses project
-  settings relative to the file and bypasses package scripts.
-- **Linting:** JS/TS, JSON/JSONC/JSON5, and Markdown on open/save using buffer
-  contents. Project ESLint configs take precedence; otherwise JSON and Markdown
-  use embedded Bun-native rules without extra packages.
-- **Language services:** Mason installs `typescript-language-server`, which
-  runs on Node.js. For Bun API types, run `bun add --dev @types/bun` in the
-  project. JSON/JSONC use `jsonls` for schema validation via `$schema`.
+- **JSON/JSONC:** `jsonls` validates syntax and `$schema`; Prettier formats.
+  The buffer filetype selects the parser, including JSONC stored in `.json` files.
+- **Markdown:** `markdownlint-cli2` lints on open/save; Prettier formats;
+  Markdown Oxide supplies language services. The nearest Markdown lint
+  configuration above the file is used, even outside Neovim's working directory.
+- **Other formats:** Prettier formats JSON5, YAML, and HTML; Taplo formats TOML.
+  JSON5 has formatting only, without JSON/JSONC schema validation.
+
+Formatting respects project Prettier settings and `.editorconfig`.
+JS/TS language servers, linting, formatting, and custom Tagbar settings are
+not configured.
 
 ## Optional tools
 
@@ -121,9 +122,6 @@ Markdown/JSON linting; tested with `1.4.4-canary.1+447ff870b`.
 ## Troubleshooting and checks
 
 Use `:checkhealth`, `:Mason`, `:ConformInfo`, or `:OdinInfo`.
-Run integration checks with installed tools/plugins:
-
-```sh
-nvim --headless -u NONE -i NONE -l tests/odin_tools.lua
-nvim --headless -u NONE -i NONE -l tests/bun_tools.lua
-```
+For JSON/JSONC, `:checkhealth vim.lsp` should show `jsonls`, and
+`:ConformInfo` should show Prettier. For Markdown, save a file to run
+`markdownlint-cli2`; use a local `.markdownlint.json` to adjust its rules.

@@ -193,7 +193,7 @@ local opts = {
 require("ollama").setup(opts)
 
 vim.api.nvim_create_autocmd("FileType", {
-  pattern = { "python", "elixir", "typescript", "javascript" },
+  pattern = { "python", "elixir" },
   callback = function()
     vim.keymap.set("i", "<C-x><C-o>", function()
       require("cmp").complete({
@@ -642,7 +642,7 @@ EOF
 """ Piper TTS
 
 
-""" TypeScript configuration for Tagbar's Universal Ctags parser
+""" Tagbar Universal Ctags configuration
 let g:tagbar_ctags_bin = '/usr/bin/ctags-universal'
 " Keep Elixir definitions in this file; Neovim cleans up the temporary copy on exit.
 let s:ctags_definitions = tempname()
@@ -664,67 +664,6 @@ call writefile([
   \ ], s:ctags_definitions)
 " Avoid duplicate rules from ~/.ctags.
 let g:tagbar_ctags_options = ['NONE', s:ctags_definitions]
-
-let g:tagbar_type_typescript = {
-  \ 'ctagstype': 'TypeScript',
-  \ 'kinds': [
-    \ 'n:namespaces',
-    \ 'i:interfaces',
-    \ 'g:enums',
-    \ 'e:enumerators',
-    \ 'c:classes',
-    \ 'C:constants',
-    \ 'f:functions',
-    \ 'G:generators',
-    \ 'p:properties',
-    \ 'v:variables',
-    \ 'm:methods',
-    \ 'a:type aliases',
-  \ ],
-  \ 'sro': '.',
-  \ 'kind2scope': {
-    \ 'c': 'class',
-    \ 'i': 'interface',
-    \ 'g': 'enum',
-    \ 'n': 'namespace',
-  \ },
-  \ 'scope2kind': {
-    \ 'class': 'c',
-    \ 'interface': 'i',
-    \ 'enum': 'g',
-    \ 'namespace': 'n',
-  \ },
-  \ 'sort': 0
-  \ }
-
-" JavaScript configuration for Tagbar's Universal Ctags parser
-let g:tagbar_type_javascript = {
-  \ 'ctagstype': 'JavaScript',
-  \ 'kinds': [
-    \ 'v:global variables',
-    \ 'C:constants',
-    \ 'c:classes',
-    \ 'g:generators',
-    \ 'G:getters',
-    \ 'S:setters',
-    \ 'M:fields',
-    \ 'p:properties',
-    \ 'm:methods',
-    \ 'f:functions',
-  \ ],
-  \ 'sro': '.',
-  \ 'kind2scope': {
-    \ 'c': 'class',
-    \ 'f': 'function',
-    \ 'm': 'method',
-    \ 'p': 'property',
-  \ },
-  \ 'scope2kind': {
-    \ 'class': 'c',
-    \ 'function': 'f',
-  \ },
-  \ 'sort': 0
-  \ }
 
 """ tagbar
 " https://github.com/preservim/tagbar/blob/d55d454bd3d5b027ebf0e8c75b8f88e4eddad8d8/doc/tagbar.txt#L512
@@ -785,14 +724,12 @@ EOF
 
 """ Mason Configuration
 lua << EOF
--- Desktop launches may not inherit .zshrc. Include the runtime install
--- directories before configuring language tools.
-for _, directory in ipairs({ vim.fn.expand('~/.local/bin'), vim.fn.expand('~/.bun/bin') }) do
-  if vim.fn.isdirectory(directory) == 1 then
-    local entries = vim.split(vim.env.PATH or '', ':', { plain = true })
-    if not vim.list_contains(entries, directory) then
-      vim.env.PATH = directory .. ':' .. (vim.env.PATH or '')
-    end
+-- Desktop launches may not inherit .zshrc. Include locally installed tools.
+local directory = vim.fn.expand('~/.local/bin')
+if vim.fn.isdirectory(directory) == 1 then
+  local entries = vim.split(vim.env.PATH or '', ':', { plain = true })
+  if not vim.list_contains(entries, directory) then
+    vim.env.PATH = directory .. ':' .. (vim.env.PATH or '')
   end
 end
 
@@ -804,8 +741,10 @@ local mason_packages = {
   "jedi-language-server",  -- Python LSP
   "pyright",               -- Python type-checking LSP
   "ruff",                  -- Python linter and formatter
-  "typescript-language-server", -- JS/TS completion, navigation and type diagnostics
   "json-lsp",              -- JSON/JSONC syntax and schema validation
+  "prettier",              -- JSON, Markdown, YAML and HTML formatter (Node.js)
+  "markdownlint-cli2",     -- Markdown linter (Node.js)
+  "taplo",                 -- TOML formatter
   "markdown-oxide",        -- Markdown LSP
   "elixir-ls",             -- Elixir LSP
   "codelldb",              -- Native debugger for Odin
@@ -1136,8 +1075,6 @@ vim.g.markdown_fenced_languages = {
   "py=python",
   "ex=elixir",
   "odin",
-  "js=javascript",
-  "ts=typescript",
 }
 
 local function show_signature_help()
@@ -1234,7 +1171,6 @@ local lsp_servers = {
   'pyright',
   'jsonls',
   'markdown_oxide',
-  'ts_ls',
   'elixirls',
   'ols',
 }
@@ -1245,7 +1181,7 @@ for _, server in ipairs(lsp_servers) do
   end
 end
 
--- Bun formats JSON/JSONC; jsonls supplies syntax and schema validation.
+-- Prettier formats JSON/JSONC; jsonls supplies syntax and schema validation.
 vim.lsp.config('jsonls', {
   init_options = { provideFormatter = false },
   settings = {
@@ -1254,21 +1190,6 @@ vim.lsp.config('jsonls', {
       format = { enable = false },
     },
   },
-})
-
--- Bun has no language server. Keep the TypeScript editor service on Node,
--- while Bun owns application execution, formatting and linting.
-vim.lsp.config('ts_ls', {
-  root_dir = function(bufnr, on_dir)
-    local file = vim.api.nvim_buf_get_name(bufnr)
-    if vim.bo[bufnr].buftype ~= '' or file == ''
-      or file:match('^%a[%w+.-]*://') then
-      return
-    end
-    on_dir(vim.fs.root(bufnr, { 'tsconfig.json', 'jsconfig.json', 'package.json', 'bunfig.toml' })
-      or vim.fs.root(bufnr, '.git')
-      or vim.fs.dirname(file))
-  end,
 })
 
 local function find_node_executable()
@@ -1363,183 +1284,30 @@ EOF
 lua << EOF
 -- Linting Configuration
 local lint = require('lint')
-local bun_tools = {}
-
-local parsers = {
-  javascript = 'babel', javascriptreact = 'babel',
-  typescript = 'typescript', typescriptreact = 'typescript',
-  json = 'json', jsonc = 'jsonc', json5 = 'json5',
-  markdown = 'markdown', ['markdown.mdx'] = 'mdx',
-}
-
-local function format_args(_, ctx)
-  local args = { 'fmt', '--no-script', '--stdin-filepath', ctx.filename }
-  local parser = parsers[vim.bo[ctx.buf].filetype]
-  if parser then
-    vim.list_extend(args, { '--parser', parser })
-  end
-  return args
-end
-
-bun_tools.formatter = {
-  command = 'bun',
-  stdin = true,
-  args = format_args,
-  range_args = function(self, ctx)
-    local start_offset, end_offset = require('conform.util').get_offsets_from_range(ctx.buf, ctx.range)
-    -- Bun follows Prettier's UTF-16 offsets; Conform supplies byte offsets.
-    local text = table.concat(vim.api.nvim_buf_get_lines(ctx.buf, 0, -1, false), '\n') .. '\n'
-    start_offset = vim.str_utfindex(text, 'utf-16', start_offset, false)
-    end_offset = vim.str_utfindex(text, 'utf-16', end_offset, false)
-    return vim.list_extend(format_args(self, ctx), {
-      '--range-start=' .. start_offset, '--range-end=' .. end_offset,
-    })
-  end,
-  -- Discover project settings relative to the file, including .editorconfig.
-  cwd = function(_, ctx) return ctx.dirname end,
-}
-
-local eslint_configs = {
-  'eslint.config.js', 'eslint.config.mjs', 'eslint.config.cjs',
-  'eslint.config.ts', 'eslint.config.mts', 'eslint.config.cts',
-}
-
-local fallback_types = { markdown = true, json = true, jsonc = true, json5 = true }
-
-local function parse(output, bufnr)
-  -- Bun's JSON report is one line on stdout; stderr carries summaries and
-  -- configuration errors. Capture both so a failed lint never looks clean.
-  local report
-  local errors = {}
-  for line in output:gmatch('[^\r\n]+') do
-    if line:match('^%s*%[') then
-      local ok, decoded = pcall(vim.json.decode, line)
-      if ok and type(decoded) == 'table' then
-        report = line
-      end
-    end
-    if line:match('^error:') then
-      table.insert(errors, line)
-    end
-  end
-
-  if #errors > 0 or not report then
-    return {{
-      bufnr = bufnr, lnum = 0, col = 0,
-      severity = vim.diagnostic.severity.ERROR, source = 'bun lint',
-      message = #errors > 0 and table.concat(errors, '\n')
-        or ('Bun lint returned no JSON report: ' .. vim.trim(output)),
-    }}
-  end
-
-  local diagnostics = require('lint.linters.eslint').parser(report, bufnr)
-  for _, diagnostic in ipairs(diagnostics) do
-    diagnostic.source = 'bun lint'
-    -- ESLint-compatible reports also use UTF-16 columns.
-    local line = vim.api.nvim_buf_get_lines(bufnr, diagnostic.lnum, diagnostic.lnum + 1, false)[1] or ''
-    diagnostic.col = vim.str_byteindex(line, 'utf-16', diagnostic.col, false)
-    if diagnostic.end_col then
-      local end_lnum = diagnostic.end_lnum or diagnostic.lnum
-      line = vim.api.nvim_buf_get_lines(bufnr, end_lnum, end_lnum + 1, false)[1] or ''
-      diagnostic.end_col = vim.str_byteindex(line, 'utf-16', diagnostic.end_col, false)
-    end
-  end
-  return diagnostics
-end
-
--- Keep the Bun-native rules in this configuration; materialise the JS file
--- in Neovim's cache only when Bun needs its --config argument.
-local bun_lint_rules = [=[
-// Bun implements these named language plugins and their rules natively.
-// This Bun-specific config needs neither ESLint nor external parser packages.
-const markdown = { meta: { name: "@eslint/markdown" } };
-const json = { meta: { name: "@eslint/json" } };
-const filetype = process.env.NVIM_BUN_FILETYPE;
-const jsonLanguages = ["json", "jsonc", "json5"];
-const bufferLanguage = jsonLanguages.includes(filetype) ? filetype : null;
-
-export default [
-  {
-    files: ["**/*.{md,markdown,mkd,mkdn,mdwn,mdown}"],
-    plugins: { markdown },
-    language: "markdown/gfm",
-    languageOptions: { frontmatter: "yaml" },
-    rules: {
-      "markdown/fenced-code-language": "warn",
-      "markdown/heading-increment": "warn",
-      "markdown/no-duplicate-definitions": "error",
-      "markdown/no-duplicate-headings": "warn",
-      "markdown/no-empty-definitions": "error",
-      "markdown/no-empty-images": "warn",
-      "markdown/no-empty-links": "warn",
-      "markdown/no-invalid-label-refs": "error",
-      "markdown/no-missing-label-refs": "error",
-      "markdown/no-reversed-media-syntax": "error",
-      "markdown/no-unused-definitions": "warn",
-      "markdown/require-alt-text": "warn",
-      "markdown/table-column-count": "error",
-    },
-  },
-  ...(bufferLanguage ? [bufferLanguage] : jsonLanguages).map((language) => ({
-    files: [bufferLanguage ? "**/*.{json,jsonc,json5}" : `**/*.${language}`],
-    plugins: { json },
-    language: `json/${language}`,
-    ...(language === "jsonc"
-      ? { languageOptions: { allowTrailingCommas: true } }
-      : {}),
-    rules: {
-      "json/no-duplicate-keys": "error",
-      "json/no-unsafe-values": "error",
-    },
-  })),
-];
-]=]
-local function bun_lint_config()
-  local directory = vim.fn.stdpath('cache') .. '/bun-lint'
-  local path = directory .. '/' .. vim.fn.sha256(bun_lint_rules) .. '.mjs'
-  if vim.fn.filereadable(path) == 0 then
-    vim.fn.mkdir(directory, 'p')
-    assert(vim.fn.writefile(vim.split(bun_lint_rules, '\n', { plain = true }), path) == 0,
-      'Could not write Bun lint configuration: ' .. path)
-  end
-  return path
-end
-
-function bun_tools.linter()
-  local filename = vim.api.nvim_buf_get_name(0)
-  local filetype = vim.bo.filetype
-  local args = { 'lint', '--no-script', '--no-warn-ignored', '--format', 'json', '--stdin' }
-  local env = vim.tbl_extend('force', vim.fn.environ(), { NO_COLOR = '1', FORCE_COLOR = '0' })
-  if fallback_types[filetype]
-    and not vim.fs.find(eslint_configs, { path = vim.fs.dirname(filename), upward = true })[1] then
-    local config = bun_lint_config()
-    vim.list_extend(args, { '--config', config })
-    -- Preserve the real filename for ignore patterns, while recognising JSONC
-    -- files such as tsconfig.json by their buffer filetype.
-    env.NVIM_BUN_FILETYPE = filetype
-  end
-  vim.list_extend(args, { '--stdin-filename', filename })
-  return {
-    cmd = 'bun', args = args, stdin = true,
-    env = env,
-    stream = 'both', ignore_exitcode = true, parser = parse,
-  }
-end
-
-lint.linters.bun = bun_tools.linter
-
+-- JSON/JSONC validation comes from jsonls; no duplicate external linter.
 lint.linters_by_ft = {
   python = {'ruff'},
   elixir = {'credo'},
-  javascript = {'bun'},
-  javascriptreact = {'bun'},
-  typescript = {'bun'},
-  typescriptreact = {'bun'},
-  json = {'bun'},
-  jsonc = {'bun'},
-  json5 = {'bun'},
-  markdown = {'bun'},
+  markdown = {'markdownlint-cli2'},
 }
+
+lint.linters['markdownlint-cli2'] = function()
+  local linter = vim.deepcopy(require('lint.linters.markdownlint-cli2'))
+  -- With stdin, CLI2 only discovers configuration in its working directory.
+  local config = vim.fs.find({
+    '.markdownlint-cli2.jsonc', '.markdownlint-cli2.yaml',
+    '.markdownlint-cli2.cjs', '.markdownlint-cli2.mjs',
+    '.markdownlint.jsonc', '.markdownlint.json',
+    '.markdownlint.yaml', '.markdownlint.yml',
+    '.markdownlint.cjs', '.markdownlint.mjs',
+  }, { path = vim.fs.dirname(vim.api.nvim_buf_get_name(0)), upward = true })[1]
+  -- Lint this buffer only, even if project configuration defines file globs.
+  linter.args = { '--no-globs', '-' }
+  if config then
+    vim.list_extend(linter.args, { '--config', config })
+  end
+  return linter
+end
 
 local function diagnostic_format(diag)
   local code = diag.code and (" [" .. tostring(diag.code) .. "]") or ""
@@ -1662,8 +1430,9 @@ local function lint_buffer(bufnr)
       lint.try_lint("actionlint")
     elseif filetype == "python" then
       lint.try_lint("ruff")
-    elseif vim.tbl_contains(lint.linters_by_ft[filetype] or {}, 'bun') then
-      lint.try_lint('bun', { cwd = vim.fs.dirname(path) })
+    elseif filetype == 'markdown' and vim.fn.executable('markdownlint-cli2') == 1 then
+      -- Discover Markdown rules relative to the file, even outside Nvim's cwd.
+      lint.try_lint('markdownlint-cli2', { cwd = vim.fs.dirname(path) })
     elseif filetype == "elixir" then
       local root = vim.fs.root(bufnr, { "mix.exs" })
       if root then
@@ -1773,7 +1542,15 @@ end, {})
 
 require("conform").setup({
   formatters = {
-    bun_fmt = bun_tools.formatter,
+    prettier = {
+      -- Use the buffer type for JSONC files whose extension is still .json.
+      prepend_args = function(_, ctx)
+        local parsers = { json = 'json', jsonc = 'jsonc', json5 = 'json5' }
+        local parser = parsers[vim.bo[ctx.buf].filetype]
+        return parser and { '--parser', parser } or {}
+      end,
+      cwd = function(_, ctx) return ctx.dirname end,
+    },
     odinfmt = {
       command = function() return Odin.executable('odinfmt') end,
       -- odinfmt searches for odinfmt.json from its working directory upward.
@@ -1783,24 +1560,13 @@ require("conform").setup({
   formatters_by_ft = {
     odin = { "odinfmt" }, -- Fall back to OLS when the standalone formatter is unavailable.
     python = { "ruff_organize_imports", "ruff_format" },
-    typescript = { "bun_fmt" },
-    typescriptreact = { "bun_fmt" },
-    javascript = { "bun_fmt" },
-    javascriptreact = { "bun_fmt" },
-    json = { "bun_fmt" },
-    jsonc = { "bun_fmt" },
-    json5 = { "bun_fmt" },
-    markdown = { "bun_fmt" },
-    ["markdown.mdx"] = { "bun_fmt" },
-    css = { "bun_fmt" },
-    scss = { "bun_fmt" },
-    less = { "bun_fmt" },
-    html = { "bun_fmt" },
-    vue = { "bun_fmt" },
-    svelte = { "bun_fmt" },
-    yaml = { "bun_fmt" },
-    toml = { "bun_fmt" },
-    graphql = { "bun_fmt" },
+    json = { "prettier" },
+    jsonc = { "prettier" },
+    json5 = { "prettier" },
+    markdown = { "prettier" },
+    yaml = { "prettier" },
+    html = { "prettier" },
+    toml = { "taplo" },
     elixir = { "mix" },
     eelixir = { "mix" },
     heex = { "mix" },
@@ -1847,9 +1613,6 @@ local ensure_installed = {
   "elixir",
   "eex",
   "heex",
-  "typescript",
-  "javascript",
-  "jsdoc",
   "markdown",
   "markdown_inline",
   "html",
@@ -1884,8 +1647,6 @@ local fold_filetypes = {
   elixir = true,
   eelixir = true,
   heex = true,
-  typescript = true,
-  javascript = true,
   markdown = true,
   json = true,
   jsonc = true,
@@ -2481,7 +2242,7 @@ wk.add({
   { "<leader>==", function()
       require('conform').format({ lsp_format = "fallback" })
     end, desc = "Format file" },
-  { "<leader>=j", "<cmd>Format<CR>", desc = "Format JSON with Bun"},
+  { "<leader>=j", "<cmd>Format<CR>", desc = "Format JSON"},
 
   -- Text-to-Speech group
   { "<leader>t", group = "Text-to-Speech" },
