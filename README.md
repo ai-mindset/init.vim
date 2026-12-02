@@ -125,3 +125,9 @@ Use `:checkhealth`, `:Mason`, `:ConformInfo`, or `:OdinInfo`.
 For JSON/JSONC, `:checkhealth vim.lsp` should show `jsonls`, and
 `:ConformInfo` should show Prettier. For Markdown, save a file to run
 `markdownlint-cli2`; use a local `.markdownlint.json` to adjust its rules.
+
+Tree-sitter folds start open: `zc` / `zo` close / open at the cursor;
+`zM` / `zR` close / open all folds. For missing JSON folds, check
+`:verbose setlocal foldmethod? foldexpr?`; these should show `expr` and
+`v:lua.vim.treesitter.foldexpr()`. If the parser is missing, run `:TSInstall json`
+and reopen the buffer after installation finishes.

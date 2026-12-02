@@ -1655,7 +1655,7 @@ local fold_filetypes = {
 }
 
 local treesitter_group = vim.api.nvim_create_augroup("UserTreesitter", { clear = true })
-vim.api.nvim_create_autocmd("FileType", {
+vim.api.nvim_create_autocmd({ "FileType", "BufWinEnter" }, {
   group = treesitter_group,
   pattern = "*",
   callback = function(args)
@@ -1686,9 +1686,11 @@ vim.api.nvim_create_autocmd("FileType", {
     end
 
     vim.bo[args.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
-    if fold_filetypes[filetype] then
-      vim.wo.foldmethod = "expr"
-      vim.wo.foldexpr = "v:lua.vim.treesitter.foldexpr()"
+    if fold_filetypes[filetype] and args.buf == vim.api.nvim_get_current_buf() then
+      -- Finish parsing before Neovim's first fold evaluation can cache zero levels.
+      vim.treesitter.get_parser(args.buf, language):parse()
+      vim.wo[0][0].foldexpr = "v:lua.vim.treesitter.foldexpr()"
+      vim.wo[0][0].foldmethod = "expr"
     end
   end,
 })
