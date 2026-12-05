@@ -1603,6 +1603,9 @@ treesitter.setup({
 vim.opt.runtimepath:append(vim.fs.joinpath(vim.g.plugs["nvim-treesitter"].dir, "runtime"))
 -- The JSON grammar also accepts comments; use its queries for JSONC buffers.
 vim.treesitter.language.register("json", "jsonc")
+-- React filetypes use the JavaScript and TSX grammars.
+vim.treesitter.language.register("javascript", "javascriptreact")
+vim.treesitter.language.register("tsx", "typescriptreact")
 
 local ensure_installed = {
   "vim",
@@ -1616,6 +1619,9 @@ local ensure_installed = {
   "markdown",
   "markdown_inline",
   "html",
+  "javascript",
+  "typescript",
+  "tsx",
   "yaml",
   "json",
   "toml",
@@ -1648,6 +1654,11 @@ local fold_filetypes = {
   eelixir = true,
   heex = true,
   markdown = true,
+  html = true,
+  javascript = true,
+  javascriptreact = true,
+  typescript = true,
+  typescriptreact = true,
   json = true,
   jsonc = true,
   yaml = true,

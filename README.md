@@ -107,6 +107,7 @@ Mason installs the tools automatically; Node.js must be available.
   JSON5 has formatting only, without JSON/JSONC schema validation.
 
 Formatting respects project Prettier settings and `.editorconfig`.
+Tree-sitter highlighting and folding cover HTML, JavaScript/JSX, and TypeScript/TSX.
 JS/TS language servers, linting, formatting, and custom Tagbar settings are
 not configured.
 
@@ -126,7 +127,10 @@ For JSON/JSONC, `:checkhealth vim.lsp` should show `jsonls`, and
 `:ConformInfo` should show Prettier. For Markdown, save a file to run
 `markdownlint-cli2`; use a local `.markdownlint.json` to adjust its rules.
 
-Tree-sitter folds start open: `zc` / `zo` close / open at the cursor;
+Tree-sitter folding supports Odin, TOML, Python, Elixir/EEx/HEEx, Markdown,
+HTML, JavaScript/JSX, TypeScript/TSX, JSON/JSONC, YAML, and Vimscript. Files
+larger than 200 KiB are skipped, and the relevant parser must be installed.
+Folds start open: `zc` / `zo` close / open at the cursor;
 `zM` / `zR` close / open all folds. For missing JSON folds, check
 `:verbose setlocal foldmethod? foldexpr?`; these should show `expr` and
 `v:lua.vim.treesitter.foldexpr()`. If the parser is missing, run `:TSInstall json`
