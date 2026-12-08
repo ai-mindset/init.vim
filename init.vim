@@ -1763,6 +1763,13 @@ augroup END
 """ CSV view
 lua << EOF
 require('csvview').setup({
+  -- Buffer-local mappings, active only while the table view is enabled.
+  keymaps = {
+    jump_next_field_end = { "<Tab>", mode = { "n", "v" }, desc = "Next CSV field" },
+    jump_prev_field_end = { "<S-Tab>", mode = { "n", "v" }, desc = "Previous CSV field" },
+    textobject_field_inner = { "if", mode = { "o", "x" }, desc = "CSV field" },
+    textobject_field_outer = { "af", mode = { "o", "x" }, desc = "CSV field with delimiter" },
+  },
   view = {
     display_mode = "border", -- Replace delimiters with vertical borders (│)
     header_lnum = true,  -- Auto-detect header (default)
@@ -1959,6 +1966,27 @@ wk.setup({
   },
 
   delay = 100
+})
+
+-- Which-key discovers the buffer-local commands from their descriptions.
+-- Register only the group here so removed mappings leave no stale entries.
+wk.add({ { "<leader>C", group = "CSV" } })
+
+vim.api.nvim_create_autocmd("FileType", {
+  group = vim.api.nvim_create_augroup("CsvKeymaps", { clear = true }),
+  pattern = { "csv", "tsv" },
+  callback = function(args)
+    vim.keymap.set("n", "<leader>Ct", "<cmd>CsvViewToggle<CR>", {
+      buffer = args.buf, desc = "Toggle table view", silent = true,
+    })
+    vim.keymap.set("n", "<leader>Ci", "<cmd>CsvViewInfo<CR>", {
+      buffer = args.buf, desc = "Table information", silent = true,
+    })
+    vim.b[args.buf].undo_ftplugin = (vim.b[args.buf].undo_ftplugin or "")
+      .. [[ | execute "lua if require('csvview').is_enabled(0) then require('csvview').disable(0) end"]]
+      .. " | silent! execute 'nunmap <buffer> <leader>Ct'"
+      .. " | silent! execute 'nunmap <buffer> <leader>Ci'"
+  end,
 })
 
 -- Define conflict resolution functions in global scope

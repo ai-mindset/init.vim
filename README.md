@@ -49,6 +49,12 @@ browse mappings. Supported files format on save; `:Format` formats manually.
 Python uses Ruff for linting/formatting; Elixir formats with `mix format`.
 GitHub Actions workflows use `actionlint`.
 
+CSV/TSV buffers have a **Space → C** menu: `Ct` toggles the aligned table view
+and `Ci` shows table information. While the view is enabled, **Tab / Shift-Tab**
+move between fields in normal and visual modes; `if` / `af` select a field
+without / with its delimiter (`cif` edits a field, `vif` selects it).
+Alignment is visual and does not add spaces to the file.
+
 ## Odin
 
 OLS supplies language services and runs `odin check -vet` on save for compiler
