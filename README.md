@@ -70,6 +70,17 @@ Tools are discovered on PATH or beside the compiler under `~/.local/opt/odin*/`;
 `g:odin_executable`, `g:ols_executable`, or `g:odinfmt_executable`. Keep OLS's
 bundled `builtin` folder beside it when provided.
 
+`K` (Shift+K) requests OLS hover documentation. If OLS has not attached, it
+reports that hover is unavailable. Check `:OdinInfo` for attachment and hover
+support, then `:LspLog` for startup errors. An executable permission bit alone
+does not mean a tool can run: `file /path/to/ols /path/to/odinfmt` should show
+the architecture reported by `uname -m` (for example, x86-64 on x86_64 Linux).
+If the tools are ARM aarch64 on an x86-64 machine, replace both with Linux
+x86-64 builds, or build them using `./build.sh` and `./odinfmt.sh` in the
+[OLS repository](https://github.com/DanielGavin/ols). Keep its `builtin` folder
+with OLS, then restart Neovim. Hover shows signatures/types and available source
+comments; symbols without documentation comments may only show a signature/type.
+
 | Command / keys | Action |
 | -------------- | ------ |
 | `:OdinBuild` / `<leader>Ob` | Build current package |

@@ -1054,12 +1054,14 @@ function Odin.setup(capabilities)
       'Project root: ' .. Odin.root(0),
       'Package: ' .. (vim.b.odin_package or vim.fs.dirname(vim.api.nvim_buf_get_name(0)) or '?'),
       'Attached OLS servers: ' .. #vim.lsp.get_clients({ bufnr = 0, name = 'ols' }),
+      'OLS hover available: ' .. tostring(#vim.lsp.get_clients({ bufnr = 0, name = 'ols', method = 'textDocument/hover' }) > 0),
       'Tree-sitter parser available: ' .. tostring(parser_ok and parser == true),
       'Formatting: odinfmt with OLS fallback; :ConformInfo for details',
+      'LSP log: ' .. vim.lsp.log.get_filename(),
     }
     for _, name in ipairs({ 'odin', 'ols', 'odinfmt', 'codelldb' }) do
       local path = Odin.executable(name)
-      table.insert(lines, name .. ': ' .. path .. ' (available: ' .. tostring(vim.fn.executable(path) == 1) .. ')')
+      table.insert(lines, name .. ': ' .. path .. ' (executable: ' .. tostring(vim.fn.executable(path) == 1) .. ')')
     end
     vim.notify(table.concat(lines, '\n'))
   end, { desc = 'Show Odin tooling status', force = true })
@@ -1087,6 +1089,14 @@ local function show_signature_help()
 end
 
 local function show_hover()
+  if #vim.lsp.get_clients({ bufnr = 0, method = 'textDocument/hover' }) == 0 then
+    local message = vim.bo.filetype == 'odin'
+      and 'OLS hover is unavailable for this buffer; run :OdinInfo and :LspLog for startup errors'
+      or 'No language server provides hover for this buffer'
+    vim.notify(message, vim.log.levels.WARN)
+    return
+  end
+
   local diagnostic_win = vim.b.auto_diagnostic_float_win
   if diagnostic_win and vim.api.nvim_win_is_valid(diagnostic_win) then
     vim.api.nvim_win_close(diagnostic_win, true)
@@ -1101,6 +1111,22 @@ local function show_hover()
     wrap = true,
   })
 end
+
+local function map_hover(bufnr)
+  vim.keymap.set('n', 'K', show_hover, {
+    buffer = bufnr,
+    silent = true,
+    desc = 'Show hover documentation',
+  })
+end
+
+-- Odin identifiers have no Unix man pages. Keep K on the LSP path even
+-- before OLS attaches or when the server cannot start.
+vim.api.nvim_create_autocmd('FileType', {
+  group = vim.api.nvim_create_augroup('UserOdinHover', { clear = true }),
+  pattern = 'odin',
+  callback = function(ev) map_hover(ev.buf) end,
+})
 
 vim.api.nvim_create_autocmd('LspAttach', {
   group = vim.api.nvim_create_augroup('UserLspConfig', { clear = true }),
@@ -1128,11 +1154,7 @@ vim.api.nvim_create_autocmd('LspAttach', {
 
     vim.bo[bufnr].omnifunc = 'v:lua.vim.lsp.omnifunc'
 
-    vim.keymap.set('n', 'K', show_hover, {
-      buffer = bufnr,
-      silent = true,
-      desc = 'Show hover documentation',
-    })
+    map_hover(bufnr)
 
     -- Automatically show Python signature help after '(' or ','.
     if filetype == 'python' and not vim.b[bufnr].lsp_signature_help_configured then
