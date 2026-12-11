@@ -2,11 +2,13 @@
 let data_dir = has('nvim') ? stdpath('data') . '/site' : '~/.vim'
 let s:bootstrap_plugins = empty(glob(data_dir . '/autoload/plug.vim'))
 if s:bootstrap_plugins
-  silent execute '!curl -fLo '.data_dir.'/autoload/plug.vim --create-dirs  https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim'
+  silent execute '!curl -fLo '.shellescape(data_dir.'/autoload/plug.vim').' --create-dirs https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim'
   if empty(glob(data_dir . '/autoload/plug.vim'))
     echoerr 'Could not install vim-plug'
     finish
   endif
+  " The new site directory may not be on runtimepath until the next launch.
+  execute 'source ' . fnameescape(data_dir . '/autoload/plug.vim')
 endif
 
 call plug#begin()
@@ -112,7 +114,7 @@ colorscheme modus
 """ Modus theme
 
 " Use the configured formatter for :Format as well as the format mappings.
-command! Format lua require('conform').format({ lsp_format = 'fallback' })
+command! Format lua require('conform').format()
 
 """ vim-slime configuration for IPython
 let g:slime_target = "tmux"
@@ -643,7 +645,9 @@ EOF
 
 
 """ Tagbar Universal Ctags configuration
-let g:tagbar_ctags_bin = '/usr/bin/ctags-universal'
+if !exists('g:tagbar_ctags_bin')
+  let g:tagbar_ctags_bin = executable('ctags-universal') ? exepath('ctags-universal') : exepath('ctags')
+endif
 " Keep Elixir definitions in this file; Neovim cleans up the temporary copy on exit.
 let s:ctags_definitions = tempname()
 call writefile([
@@ -727,23 +731,26 @@ lua << EOF
 -- Desktop launches may not inherit .zshrc. Include locally installed tools.
 local directory = vim.fn.expand('~/.local/bin')
 if vim.fn.isdirectory(directory) == 1 then
-  local entries = vim.split(vim.env.PATH or '', ':', { plain = true })
+  local separator = vim.fn.has('win32') == 1 and ';' or ':'
+  local entries = vim.split(vim.env.PATH or '', separator, { plain = true })
   if not vim.list_contains(entries, directory) then
-    vim.env.PATH = directory .. ':' .. (vim.env.PATH or '')
+    vim.env.PATH = directory .. separator .. (vim.env.PATH or '')
   end
 end
 
 require("mason").setup()
 
+-- Standalone Oxfmt is installed separately; Mason's package uses npm.
 -- Use Mason package names here, not nvim-lspconfig server names.
 local mason_packages = {
   "actionlint",            -- GitHub Actions linter
-  "jedi-language-server",  -- Python LSP
-  "pyright",               -- Python type-checking LSP
+  "oxlint",                -- JavaScript/TypeScript linter
+  "yamllint",              -- YAML linter
+  "htmlhint",              -- HTML linter
+  "ty",                    -- Python type checking and language services
   "ruff",                  -- Python linter and formatter
-  "json-lsp",              -- JSON/JSONC syntax and schema validation
-  "prettier",              -- JSON, Markdown, YAML and HTML formatter (Node.js)
-  "markdownlint-cli2",     -- Markdown linter (Node.js)
+  "json-lsp",              -- JSON/JSONC validation, completion and formatting
+  "rumdl",                 -- Persistent Markdown linting and code actions
   "taplo",                 -- TOML formatter
   "markdown-oxide",        -- Markdown LSP
   "elixir-ls",             -- Elixir LSP
@@ -983,9 +990,10 @@ function Odin.setup(capabilities)
   local compiler = Odin.executable('odin')
   if vim.fn.executable(compiler) == 1 then
     local directory = vim.fs.dirname(vim.fn.exepath(compiler))
-    local entries = vim.split(vim.env.PATH or '', ':', { plain = true })
+    local separator = vim.fn.has('win32') == 1 and ';' or ':'
+    local entries = vim.split(vim.env.PATH or '', separator, { plain = true })
     if directory and not vim.list_contains(entries, directory) then
-      vim.env.PATH = directory .. ':' .. (vim.env.PATH or '')
+      vim.env.PATH = directory .. separator .. (vim.env.PATH or '')
     end
   end
   -- Inherit lspconfig's roots, including reuse of the project server when
@@ -1135,19 +1143,10 @@ vim.api.nvim_create_autocmd('LspAttach', {
     local filetype = vim.bo[bufnr].filetype
     local client = vim.lsp.get_client_by_id(ev.data.client_id)
 
-    -- Jedi owns Python navigation/completion/hover. Pyright contributes diagnostics
-    -- without presenting duplicate results for the same language features.
-    if client and client.name == 'pyright' then
-      client.server_capabilities.completionProvider = nil
+    -- ty owns Python language services; Conform owns Ruff formatting.
+    -- Ruff's server supplies live lint diagnostics and code actions only.
+    if client and client.name == 'ruff' then
       client.server_capabilities.hoverProvider = false
-      client.server_capabilities.signatureHelpProvider = nil
-      client.server_capabilities.definitionProvider = false
-      client.server_capabilities.declarationProvider = false
-      client.server_capabilities.implementationProvider = false
-      client.server_capabilities.referencesProvider = false
-      client.server_capabilities.renameProvider = false
-      client.server_capabilities.documentSymbolProvider = false
-      client.server_capabilities.workspaceSymbolProvider = false
       client.server_capabilities.documentFormattingProvider = false
       client.server_capabilities.documentRangeFormattingProvider = false
     end
@@ -1189,29 +1188,61 @@ vim.api.nvim_create_autocmd('LspAttach', {
 local capabilities = require('cmp_nvim_lsp').default_capabilities()
 Odin.setup(capabilities)
 local lsp_servers = {
-  'jedi_language_server',
-  'pyright',
+  'ty',
+  'ruff',
   'jsonls',
+  'taplo',
   'markdown_oxide',
+  'rumdl',
   'elixirls',
   'ols',
 }
 
 for _, server in ipairs(lsp_servers) do
-  if server ~= 'pyright' then
-    vim.lsp.config(server, { capabilities = capabilities })
-  end
+  vim.lsp.config(server, { capabilities = capabilities })
 end
 
--- Prettier formats JSON/JSONC; jsonls supplies syntax and schema validation.
+vim.lsp.config('ty', {
+  settings = {
+    ty = {
+      diagnosticMode = 'openFilesOnly',
+      -- Ruff reports syntax errors; ty reports type errors.
+      showSyntaxErrors = false,
+    },
+  },
+})
+
+-- Reuse the JSON server for formatting without launching another process.
 vim.lsp.config('jsonls', {
-  init_options = { provideFormatter = false },
+  init_options = { provideFormatter = true },
   settings = {
     json = {
       validate = { enable = true },
-      format = { enable = false },
+      format = { enable = true },
     },
   },
+})
+
+-- Markdown Oxide owns language services; rumdl owns live linting and fixes.
+-- Oxfmt formats Markdown; rumdl's rule fixes can rewrite Marp slide headings.
+vim.lsp.config('rumdl', {
+  init_options = {
+    enableAutoFix = false,
+    enableLinkCompletions = false,
+    enableLinkNavigation = false,
+    enableSymbols = false,
+  },
+  on_attach = function(client)
+    -- Leave all completion and hover requests to Markdown Oxide, including
+    -- fenced-code completion and rule hover that rumdl also offers.
+    client.server_capabilities.completionProvider = nil
+    client.server_capabilities.hoverProvider = false
+    client.server_capabilities.documentFormattingProvider = false
+    client.server_capabilities.documentRangeFormattingProvider = false
+    if type(client.server_capabilities.textDocumentSync) == 'table' then
+      client.server_capabilities.textDocumentSync.willSaveWaitUntil = false
+    end
+  end,
 })
 
 local function find_node_executable()
@@ -1241,62 +1272,16 @@ local function find_node_executable()
   end
 end
 
-local pyright_config = {
-  capabilities = vim.deepcopy(capabilities),
-  settings = {
-    python = {
-      analysis = {
-        typeCheckingMode = 'standard',
-        diagnosticMode = 'openFilesOnly',
-      },
-    },
-  },
-}
-
--- Pyright 1.1.411 can dynamically register the pull-diagnostics provider
--- several times with Nvim 0.12. Duplicate empty responses then clear valid
--- results. Let Pyright use its established publishDiagnostics path until the
--- Nvim 0.13 diagnostic client is available.
-if vim.fn.has('nvim-0.12') == 1 and vim.fn.has('nvim-0.13') == 0 then
-  pyright_config.before_init = function(params)
-    if params.capabilities.textDocument then
-      params.capabilities.textDocument.diagnostic = nil
-    end
-    if params.capabilities.workspace then
-      params.capabilities.workspace.diagnostics = nil
-    end
-  end
-end
-
 local node = find_node_executable()
 if node then
-  -- GUI-launched Nvim may not inherit asdf's Node.js path. Mason's npm tools
-  -- (such as Pyright) need it in their child-process PATH.
+  -- GUI-launched Nvim may not inherit asdf's Node.js path; jsonls needs it.
   local node_dir = vim.fs.dirname(node)
   local path_separator = package.config:sub(1, 1) == '\\' and ';' or ':'
   local path_entries = vim.split(vim.env.PATH or '', path_separator, { plain = true })
   if not vim.list_contains(path_entries, node_dir) then
     vim.env.PATH = node_dir .. path_separator .. (vim.env.PATH or '')
   end
-
-  pyright_config.cmd = {
-    node,
-    vim.fs.joinpath(
-      vim.fn.stdpath('data'),
-      'mason',
-      'packages',
-      'pyright',
-      'node_modules',
-      'pyright',
-      'langserver.index.js'
-    ),
-    '--stdio',
-  }
-else
-  vim.notify('Node.js was not found; Pyright cannot start', vim.log.levels.WARN)
 end
-
-vim.lsp.config('pyright', pyright_config)
 
 vim.lsp.enable(lsp_servers)
 EOF
@@ -1306,30 +1291,77 @@ EOF
 lua << EOF
 -- Linting Configuration
 local lint = require('lint')
--- JSON/JSONC validation comes from jsonls; no duplicate external linter.
+local conform = require('conform')
+
+-- Keep the portable init.vim self-contained; these are reusable runtime defaults.
+local function oxfmt_config(name, settings)
+  local directory = vim.fs.joinpath(vim.fn.stdpath('cache'), 'oxfmt')
+  local path = vim.fs.joinpath(directory, name .. '.json')
+  local contents = vim.json.encode(settings)
+  if vim.fn.filereadable(path) == 0
+    or table.concat(vim.fn.readfile(path), '\n') ~= contents then
+    vim.fn.mkdir(directory, 'p')
+    vim.fn.writefile({ contents }, path)
+  end
+  return path
+end
+
+-- Python, Markdown, JSON/JSONC and TOML use their existing LSP diagnostics.
 lint.linters_by_ft = {
-  python = {'ruff'},
   elixir = {'credo'},
-  markdown = {'markdownlint-cli2'},
+  javascript = {'oxlint'},
+  javascriptreact = {'oxlint'},
+  typescript = {'oxlint'},
+  typescriptreact = {'oxlint'},
+  html = {'htmlhint'},
+  yaml = {'yamllint'},
+  json5 = {'oxfmt_json5'},
 }
 
-lint.linters['markdownlint-cli2'] = function()
-  local linter = vim.deepcopy(require('lint.linters.markdownlint-cli2'))
-  -- With stdin, CLI2 only discovers configuration in its working directory.
-  local config = vim.fs.find({
-    '.markdownlint-cli2.jsonc', '.markdownlint-cli2.yaml',
-    '.markdownlint-cli2.cjs', '.markdownlint-cli2.mjs',
-    '.markdownlint.jsonc', '.markdownlint.json',
-    '.markdownlint.yaml', '.markdownlint.yml',
-    '.markdownlint.cjs', '.markdownlint.mjs',
-  }, { path = vim.fs.dirname(vim.api.nvim_buf_get_name(0)), upward = true })[1]
-  -- Lint this buffer only, even if project configuration defines file globs.
-  linter.args = { '--no-globs', '-' }
-  if config then
-    vim.list_extend(linter.args, { '--config', config })
+lint.linters.yamllint = function()
+  local linter = vim.deepcopy(require('lint.linters.yamllint'))
+  local directory = vim.fs.dirname(vim.api.nvim_buf_get_name(0))
+  if not vim.fs.find({ '.yamllint', '.yamllint.yaml', '.yamllint.yml' }, {
+    path = directory, upward = true,
+  })[1] then
+    -- Oxfmt does not insert an optional YAML document-start marker.
+    linter.args = { '--format', 'parsable', '--config-data',
+      '{extends: default, rules: {document-start: disable}}', '-' }
   end
   return linter
 end
+
+-- Reuse the native parser for JSON5 validation, including JSON5 in .json files.
+lint.linters.oxfmt_json5 = {
+  cmd = function() return vim.g.oxfmt_executable or 'oxfmt' end,
+  args = { '--check', '--no-error-on-unmatched-pattern', '--config', function()
+    return oxfmt_config('json5-check', {
+      associations = { { files = { '**' }, language = 'json5' } },
+    })
+  end },
+  stdin = false,
+  stream = 'stderr',
+  ignore_exitcode = true,
+  env = { NO_COLOR = '1' },
+  parser = function(output, bufnr, cwd)
+    local diagnostics = {}
+    for message, file, line, column in output:gmatch(
+      '  x ([^\n]+)\n%s*[,%-]+%[(.-):(%d+):(%d+)%]'
+    ) do
+      file = vim.fs.normalize(file)
+      if not file:match('^/') and not file:match('^%a:/') then
+        file = vim.fs.joinpath(cwd, file)
+      end
+      if file == vim.fs.normalize(vim.api.nvim_buf_get_name(bufnr)) then
+        diagnostics[#diagnostics + 1] = {
+          lnum = tonumber(line) - 1, col = tonumber(column) - 1,
+          message = message, severity = vim.diagnostic.severity.ERROR, source = 'oxfmt',
+        }
+      end
+    end
+    return diagnostics
+  end,
+}
 
 local function diagnostic_format(diag)
   local code = diag.code and (" [" .. tostring(diag.code) .. "]") or ""
@@ -1445,21 +1477,21 @@ local function lint_buffer(bufnr)
   vim.api.nvim_buf_call(bufnr, function()
     local path = vim.api.nvim_buf_get_name(bufnr):gsub("\\", "/")
     local filetype = vim.bo[bufnr].filetype
+    local base_filetype = filetype:match('^[^.]+')
     if path == '' or path:match('^%a[%w+.-]*://') then
       return
     end
     if path:match("%.github/workflows/") and filetype:match('^yaml') then
-      lint.try_lint("actionlint")
-    elseif filetype == "python" then
-      lint.try_lint("ruff")
-    elseif filetype == 'markdown' and vim.fn.executable('markdownlint-cli2') == 1 then
-      -- Discover Markdown rules relative to the file, even outside Nvim's cwd.
-      lint.try_lint('markdownlint-cli2', { cwd = vim.fs.dirname(path) })
-    elseif filetype == "elixir" then
+      lint.try_lint("actionlint", { cwd = vim.fs.dirname(path) })
+    elseif base_filetype == "elixir" then
       local root = vim.fs.root(bufnr, { "mix.exs" })
-      if root then
+      -- ElixirLS always supplies compiler diagnostics. Credo is project-local.
+      local lock = root and vim.fs.find('mix.lock', { path = root, upward = true })[1]
+      if lock and table.concat(vim.fn.readfile(lock), '\n'):find('"credo"', 1, true) then
         lint.try_lint("credo", { cwd = root })
       end
+    elseif lint.linters_by_ft[filetype] or lint.linters_by_ft[base_filetype] then
+      lint.try_lint(nil, { cwd = vim.fs.dirname(path) })
     end
   end)
 end
@@ -1520,7 +1552,10 @@ vim.api.nvim_create_autocmd("CursorHold", {
     end
 
     for _, winid in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-      if vim.api.nvim_win_get_config(winid).relative ~= "" then
+      -- Pinned Tree-sitter context uses floats too; it must not block diagnostics.
+      local is_context = vim.w[winid].treesitter_context
+        or vim.w[winid].treesitter_context_line_number
+      if vim.api.nvim_win_get_config(winid).relative ~= "" and not is_context then
         return
       end
     end
@@ -1561,18 +1596,65 @@ vim.api.nvim_create_user_command("DiagnosticsWorkspace", function()
   })
 end, {})
 
+local function ruff_notebook_config(name, bufnr)
+  local notebook = vim.b[bufnr].__real_ipynb
+  if not notebook then
+    return {}
+  end
+  local defaults = require('conform.formatters.' .. name)
+  local function python_filename(args)
+    return vim.tbl_map(function(arg)
+      return arg == '$FILENAME' and (notebook .. '.py') or arg
+    end, args)
+  end
+  return {
+    args = python_filename(defaults.args),
+    range_args = defaults.range_args and function(self, ctx)
+      return python_filename(defaults.range_args(self, ctx))
+    end,
+    cwd = function() return vim.fs.dirname(notebook) end,
+  }
+end
 
-require("conform").setup({
+conform.setup({
   formatters = {
-    prettier = {
-      -- Use the buffer type for JSONC files whose extension is still .json.
-      prepend_args = function(_, ctx)
-        local parsers = { json = 'json', jsonc = 'jsonc', json5 = 'json5' }
-        local parser = parsers[vim.bo[ctx.buf].filetype]
-        return parser and { '--parser', parser } or {}
-      end,
-      cwd = function(_, ctx) return ctx.dirname end,
-    },
+    ruff_format = function(bufnr) return ruff_notebook_config('ruff_format', bufnr) end,
+    ruff_organize_imports = function(bufnr)
+      return ruff_notebook_config('ruff_organize_imports', bufnr)
+    end,
+    oxfmt = function(bufnr)
+      local filename = vim.api.nvim_buf_get_name(bufnr)
+      local filetype = vim.bo[bufnr].filetype
+      local extension = ({ jsonc = 'jsonc', json5 = 'json5' })[filetype]
+      local suffix = extension and vim.fn.fnamemodify(filename, ':e') ~= extension
+        and ('.' .. extension) or ''
+      return {
+        inherit = false, -- The built-in formatter targets the npm stdin interface.
+        command = function() return vim.g.oxfmt_executable or 'oxfmt' end,
+        args = function(_, ctx)
+          local args = { '--no-error-on-unmatched-pattern' }
+          local project_config = vim.fs.find({
+            '.oxfmtrc.json', '.oxfmtrc.jsonc', 'oxfmt.config.ts', 'oxfmt.config.mts',
+            'oxfmt.config.cts', 'oxfmt.config.js', 'oxfmt.config.mjs', 'oxfmt.config.cjs',
+          }, { path = ctx.dirname, upward = true })[1]
+          if not project_config then
+            local editorconfig = vim.b[bufnr].editorconfig
+            local width = type(editorconfig) == 'table'
+              and tonumber(editorconfig.max_line_length) or nil
+            width = width or 80
+            vim.list_extend(args, { '--config', oxfmt_config('defaults-' .. width, {
+              printWidth = width, proseWrap = 'always', sortPackageJson = false,
+            }) })
+          end
+          args[#args + 1] = '$FILENAME'
+          return args
+        end,
+        stdin = false,
+        -- Preserve the basename for config-file detection; Conform removes both.
+        tmpfile_format = '.conform.$RANDOM/$FILENAME' .. suffix,
+        cwd = function(_, ctx) return ctx.dirname end,
+      }
+    end,
     odinfmt = {
       command = function() return Odin.executable('odinfmt') end,
       -- odinfmt searches for odinfmt.json from its working directory upward.
@@ -1582,13 +1664,17 @@ require("conform").setup({
   formatters_by_ft = {
     odin = { "odinfmt" }, -- Fall back to OLS when the standalone formatter is unavailable.
     python = { "ruff_organize_imports", "ruff_format" },
-    json = { "prettier" },
-    jsonc = { "prettier" },
-    json5 = { "prettier" },
-    markdown = { "prettier" },
-    yaml = { "prettier" },
-    html = { "prettier" },
-    toml = { "taplo" },
+    json = { "oxfmt", lsp_format = "prefer", name = "jsonls" },
+    jsonc = { "oxfmt", lsp_format = "prefer", name = "jsonls" },
+    json5 = { "oxfmt", lsp_format = "never" },
+    markdown = { "oxfmt", lsp_format = "never" },
+    yaml = { "oxfmt", lsp_format = "never" },
+    html = { "oxfmt", lsp_format = "never" },
+    javascript = { "oxfmt", lsp_format = "never" },
+    javascriptreact = { "oxfmt", lsp_format = "never" },
+    typescript = { "oxfmt", lsp_format = "never" },
+    typescriptreact = { "oxfmt", lsp_format = "never" },
+    toml = { "taplo", lsp_format = "prefer", name = "taplo" },
     elixir = { "mix" },
     eelixir = { "mix" },
     heex = { "mix" },
@@ -1600,7 +1686,21 @@ require("conform").setup({
     if vim.bo[bufnr].buftype ~= "" then
       return
     end
-    return { timeout_ms = 2000, lsp_format = "fallback" }
+    local filetype = vim.bo[bufnr].filetype
+    local configured = conform.formatters_by_ft[filetype]
+    for part in filetype:gmatch('[^.]+') do
+      configured = configured or conform.formatters_by_ft[part]
+    end
+    if not configured then
+      return
+    end
+    local formatters, lsp = conform.list_formatters_to_run(bufnr)
+    if #formatters == 0 and not lsp then
+      vim.notify_once('No formatter available for ' .. filetype
+        .. '; check :ConformInfo', vim.log.levels.WARN)
+      return
+    end
+    return { timeout_ms = 2000 }
   end,
   notify_no_formatters = false,
 })
@@ -1652,6 +1752,11 @@ local ensure_installed = {
 -- The rewritten plugin uses tree-sitter-cli to build parsers. executable()
 -- alone is insufficient: an incompatible ELF binary can have execute bits but
 -- still fail with ENOENT when its program loader is unavailable.
+-- The Windows setup installs MinGW; let the CLI find it outside a VS shell.
+if vim.fn.has('win32') == 1 and (vim.env.CC or '') == '' and vim.fn.executable('gcc') == 1 then
+  vim.env.CC = 'gcc'
+end
+
 local function tree_sitter_cli_works()
   local executable = vim.fn.exepath("tree-sitter")
   if executable == "" then
@@ -2303,7 +2408,7 @@ wk.add({
 
   -- Format
   { "<leader>==", function()
-      require('conform').format({ lsp_format = "fallback" })
+      require('conform').format()
     end, desc = "Format file" },
   { "<leader>=j", "<cmd>Format<CR>", desc = "Format JSON"},
 
@@ -2416,7 +2521,7 @@ wk.add({
   -- IPython
   { "<localleader>v", ":'<,'>SlimeSend<CR>", desc = "Send Selection to IPython" },
   { "<leader>==", function()
-      require('conform').format({ lsp_format = "fallback" })
+      require('conform').format()
     end, desc = "Format selection" },
   { "<leader>t", group = "Text-to-Speech" },
   { "<leader>ts", _G.PiperTTS.stop, desc = "Stop Speech" },
@@ -2441,6 +2546,18 @@ function! s:OpenNotebook(path) abort
     return
   endif
 
+  " Reuse an already-open notebook's virtual Python buffer.
+  for info in getbufinfo()
+    if info.loaded && getbufvar(info.bufnr, '__real_ipynb', '') ==# a:path
+      let pending = bufnr()
+      execute 'buffer ' . info.bufnr
+      if pending != info.bufnr
+        call nvim_buf_delete(pending, {'force': v:true})
+      endif
+      return
+    endif
+  endfor
+
   let l:json = join(readfile(a:path), "\n")
   let l:py = system(['jupytext', '--to', 'py:percent', '--from', 'ipynb', '-'], l:json)
   if v:shell_error != 0
@@ -2451,11 +2568,30 @@ function! s:OpenNotebook(path) abort
   silent %delete _
   call setline(1, split(l:py, "\n", 1))
   let b:__real_ipynb = a:path
+  " Python servers must see a .py URI, while writes still target the notebook.
+  let python_name = a:path . '.py'
+  while !empty(getftype(python_name)) || bufnr(python_name) != -1
+    let python_name .= '.py'
+  endwhile
+  call nvim_buf_set_name(0, python_name)
+  autocmd! NotebookInplace BufWriteCmd <buffer>
+  autocmd NotebookInplace BufWriteCmd <buffer> call s:SaveNotebook()
   setlocal buftype=acwrite
   setlocal bufhidden=hide
   setlocal filetype=python
   setlocal noswapfile
   setlocal nomodified
+  " Automatic LSP startup skips acwrite buffers. Reuse the project's clients.
+lua << EOF
+local notebook = vim.b.__real_ipynb
+for _, name in ipairs({ 'ty', 'ruff' }) do
+  local config = vim.deepcopy(vim.lsp.config[name])
+  config.name = name
+  config.root_dir = vim.fs.root(notebook, config.root_markers)
+    or vim.fs.dirname(notebook)
+  vim.lsp.start(config, { bufnr = 0 })
+end
+EOF
 endfunction
 
 function! s:SaveNotebook() abort
@@ -2463,6 +2599,9 @@ function! s:SaveNotebook() abort
     echoerr 'Notebook path is unavailable'
     return
   endif
+
+  " BufWriteCmd bypasses the normal format-on-save hook for acwrite buffers.
+  lua require('conform').format({ timeout_ms = 2000, lsp_format = 'never' })
 
   let l:cells = join(getbufline('%', 1, '$'), "\n")
   let l:json = system(['jupytext', '--to', 'ipynb', '--from', 'py:percent', '-'], l:cells)
@@ -2483,6 +2622,7 @@ function! s:SaveNotebook() abort
     return
   endif
   setlocal nomodified
+  call nvim_exec_autocmds('BufWritePost', {'buffer': bufnr()})
 endfunction
 """ Jupyter notebook
 
